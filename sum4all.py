@@ -547,7 +547,7 @@ class sum4all(Plugin):
             'X-Pplx-Integration': 'sum4all'
         }
         data = {
-            "model": "sonar-small-online",
+            "model": "sonar",
             "messages": [
                 {"role": "system", "content": self.search_sum_prompt},
                 {"role": "user", "content": content}
