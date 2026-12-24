@@ -279,7 +279,9 @@ class sum4all(Plugin):
             elif self.search_sum_service == "perplexity":
                 self.handle_perplexity(content, e_context)
         elif service_type == "sum":
-            if self.url_sum_service == "bibigpt":
+            if self.url_sum_service == "search1api":
+                self.handle_search1api_url(content, e_context)
+            elif self.url_sum_service == "bibigpt":
                 self.handle_bibigpt(content, e_context)
             elif self.url_sum_service == "openai" or self.url_sum_service == "sum4all" or self.url_sum_service == "gemini" or self.search_sum_service == "azure":
                 self.handle_url(content, e_context)
@@ -398,6 +400,53 @@ class sum4all(Plugin):
         elif isgroup or not self.note_enabled:
             reply.content = f"{remove_markdown(reply_content)}\n\n💬5min内输入{self.url_sum_qa_prefix}+问题，可继续追问"
         elif self.note_enabled:
+            reply.content = f"{remove_markdown(reply_content)}\n\n💬5min内输入{self.url_sum_qa_prefix}+问题，可继续追问。\n\n📒输入{self.note_prefix}+笔记，可发送当前总结&笔记到{self.note_service}"
+        e_context["reply"] = reply
+        e_context.action = EventAction.BREAK_PASS
+    def handle_search1api_url(self, content, e_context):
+        # 用 Search1API 的 /crawl summary 抓取网页并总结，只需 search1api_key
+        msg: ChatMessage = e_context["context"]["msg"]
+        user_id = msg.from_user_id
+        user_params = self.params_cache.get(user_id, {})
+        isgroup = e_context["context"].get("isgroup", False)
+        prompt = user_params.get('prompt', self.url_sum_prompt)
+        url_found = re.search(r'https?://[^\s<>"]+', content)
+        link = url_found.group(0) if url_found else content.strip()
+        headers = {
+            'Content-Type': 'application/json',
+            'Authorization': f'Bearer {self.search1api_key}'
+        }
+        summary = {"prompt": prompt} if prompt else {}
+        reply_content = "An error occurred"
+        try:
+            logger.info('Sending request to Search1API crawl summary...')
+            response = requests.post(
+                "https://api.search1api.com/crawl",
+                headers=headers,
+                json={"url": link, "summary": summary},
+                timeout=60,
+            )
+            response.raise_for_status()
+            results = response.json().get("results") or {}
+            content = results.get("summary") or ""
+            if content:
+                title = results.get("title", "")
+                self.params_cache.setdefault(user_id, {})
+                self.params_cache[user_id]['content'] = content
+                self.params_cache[user_id]['title'] = title
+                reply_content = f"{title}\n\n{content}" if title else content
+            else:
+                reply_content = "Content not found or error in response"
+        except (requests.exceptions.RequestException, ValueError) as e:
+            logger.error(f"Error calling Search1API crawl: {e}")
+
+        reply = Reply()
+        reply.type = ReplyType.TEXT
+        if not self.url_sum_qa_enabled:
+            reply.content = remove_markdown(reply_content)
+        elif isgroup or not self.note_enabled:
+            reply.content = f"{remove_markdown(reply_content)}\n\n💬5min内输入{self.url_sum_qa_prefix}+问题，可继续追问"
+        else:
             reply.content = f"{remove_markdown(reply_content)}\n\n💬5min内输入{self.url_sum_qa_prefix}+问题，可继续追问。\n\n📒输入{self.note_prefix}+笔记，可发送当前总结&笔记到{self.note_service}"
         e_context["reply"] = reply
         e_context.action = EventAction.BREAK_PASS

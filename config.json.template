@@ -1,7 +1,7 @@
 {
   "url_sum": {
     "enabled": true,
-    "service": "sum4all",
+    "service": "search1api",
     "group": true,
     "qa_enabled":true,
     "qa_prefix":"问",
