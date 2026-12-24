@@ -13,6 +13,7 @@
 
 ## 微信插件
 ### 更新日志
+- V0.8.0，20261224，sum4all 自建服务已停止，移除 sum4all 和讯飞服务；网页总结默认改用 search1api，搜索统一走 search1api，openai/gemini 直连总结；Gemini 模型更新为 gemini-flash-latest
 - V0.7.11，20240903，文件和图片模型支持Azure模型，修复Gemini的图片总结bug
 - V0.7.10，20240902，优化爬取服务，更稳定，更新OpenAI图片模型为gpt-4o-mini，sum4all的文字和图片模型均为gpt-4o-mini
 - V0.7.9，20240825，切换Gemini的图片、文字模型为Gemini 1.5 Flash，去掉代理，改为直连模式，国内服务器无法访问
@@ -73,16 +74,14 @@
 
 | 服务 | 支持功能 | 特点 | 注册地址 | 图片介绍 |
 |------|----------|------|----------|-----------|
-| OpenAI | 搜索、文件、图片、绝大部分网页文章 | 无需额外申请服务，舍得花钱的话，效果最可控 | [OpenAI](https://platform.openai.com/account/api-keys) \| [LinkAI代理](https://sum4all.site/linkai) | ![OpenAI](picture/openai.png) |
-| sum4all | 搜索、文件、图片、绝大部分网页文章 | 自建的代理服务，包含 OpenAI 全模型，官网同价 | [sum4all](https://sum4all.site/key) | ![Sum4all](picture/sum4all.png) |
-| search1api | 绝大部分网页文章、Google、Bing、Duckduckgo搜索 | 网页总结只需一个 key，无需另配大模型 | [search1api](https://s1.dev/?utm_source=sum4all)| ![search1api](picture/search1api.png) |
-| Gemini | 搜索、文件、图片、绝大部分网页文章 | Google最新大模型，免费 | [gemini](https://sum4all.site/google) | ![Gemini](picture/gemini.png) |
+| OpenAI | 搜索、文件、图片、绝大部分网页文章 | 无需额外申请服务，舍得花钱的话，效果最可控 | [OpenAI](https://platform.openai.com/account/api-keys) | ![OpenAI](picture/openai.png) |
+| search1api | 绝大部分网页文章、Google、Bing、Duckduckgo搜索 | 网页总结只需一个 key，无需另配大模型；搜索总结、openai/gemini 网页总结也需要它来抓取网页和搜索 | [search1api](https://s1.dev/?utm_source=sum4all)| ![search1api](picture/search1api.png) |
+| Gemini | 搜索、文件、图片、绝大部分网页文章 | Google最新大模型，免费 | [gemini](https://aistudio.google.com/apikey) | ![Gemini](picture/gemini.png) |
 | Azure | 文件、图片 | 微软部署的OpenAI | [Azure](https://oai.azure.com) | ![Azure](picture/azure.png) |
-| Perplexity | 搜索 | 国外的搜索总结服务，速度快，价格贵，自带大模型，需自行注册和付费 | [Perplexity](https://sum4all.site/perplexity) | ![Perplexity](picture/p.png) | ![Alt text](picture/WX20231201-004639@2x.png) |
-| 讯飞 | 图片 | 讯飞星火大模型的图片理解功能，免费200万token，随便用 | [xunfei](https://sum4all.site/xunfei) | ![Perplexity](picture/讯飞.png) |
-| flomo | 记笔记 | 邀请码:OTY0，可免费得14天pro会员 | [flomo](https://sum4all.site/flomo) | ![flomo](picture/flomo-api.jpg) |
-| BibiGPT | 文章、视频、音频 | 注册免费享有60min时长 | [BibiGPT](https://sum4all.site/bibigpt) | ![BibiGPT](picture/image-3.png) |
-| OpenSum | 微信、头条、即刻等平台网页文章 | 19元30万字 | [OpenSum](https://sum4all.site/opensum) | ![OpenSum](picture/opensum.png) |
+| Perplexity | 搜索 | 国外的搜索总结服务，速度快，价格贵，自带大模型，需自行注册和付费 | [Perplexity](https://www.perplexity.ai/settings/api) | ![Perplexity](picture/p.png) | ![Alt text](picture/WX20231201-004639@2x.png) |
+| flomo | 记笔记 | 邀请码:OTY0，可免费得14天pro会员 | [flomo](https://flomoapp.com) | ![flomo](picture/flomo-api.jpg) |
+| BibiGPT | 文章、视频、音频 | 注册免费享有60min时长 | [BibiGPT](https://bibigpt.co) | ![BibiGPT](picture/image-3.png) |
+| OpenSum | 微信、头条、即刻等平台网页文章 | 19元30万字 | [OpenSum](https://read.thinkwx.com) | ![OpenSum](picture/opensum.png) |
 
 
 ### 配置
@@ -94,7 +93,7 @@
 {
   "url_sum": {
     "enabled": true, #url总结服务开关
-    "service": "search1api", #url总结服务，目前支持search1api（推荐，只需search1api_key）、openai、sum4all、gemini、bibigpt、opensum
+    "service": "search1api", #url总结服务，目前支持search1api（推荐，只需search1api_key）、openai、gemini、azure（这三个用search1api抓取网页后由大模型总结）、bibigpt、opensum
     "group": true, #url总结群聊开关
     "qa_enabled":true, #url总结追问开关
     "qa_prefix":"问", #url总结追问前缀词
@@ -102,15 +101,15 @@
   },
   "search_sum": {
     "enabled": false, #搜索总结服务开关
-    "service": "sum4all", #搜索总结服务，目前支持openai、sum4all、gemini、perplexity
-    "search_service": "duckduckgo", #搜索服务，duckduckgo免费，google、bing 需配置 search1api 的key
+    "service": "openai", #搜索总结服务，目前支持openai、gemini、azure（用search1api搜索后由大模型总结）、perplexity
+    "search_service": "duckduckgo", #search1api的搜索引擎，如google、bing、duckduckgo，需配置search1api_key
     "group": true, #搜索总结群聊开关
     "search_prefix":"搜", #搜索总结前缀词
     "prompt": "" #搜索总结prompt
   },
   "file_sum": {
     "enabled": false, #文件总结服务开关
-    "service": "sum4all", #文件总结服务，目前支持openai、sum4all、gemini、azure
+    "service": "openai", #文件总结服务，目前支持openai、gemini、azure
     "max_file_size": "15000", #支持的文件大小，单位kb，最终能否总结取决于有大模型的token限制
     "group": true, #文件总结群聊开关
     "qa_prefix":"问", #文件总结追问前缀词
@@ -118,7 +117,7 @@
   },
   "image_sum": {
     "enabled": false, #图片总结服务开关
-    "service": "gemini", #图片总结服务，目前支持openai、sum4all、gemini、xunfei、azure
+    "service": "gemini", #图片总结服务，目前支持openai、gemini、azure
     "group": true, #图片总结群聊开关
     "qa_prefix":"问", #图片总结追问前缀词
     "prompt": "" #图片总结prompt
@@ -129,17 +128,13 @@
     "prefix":"记" #笔记服务前缀词
   },
   "keys": {
-    "sum4all_key": "", #如选sum4all，则必填
-    "search1api_key": "", #如url总结选search1api，或search_service选google或bing，则必填，购买方式见上
+    "search1api_key": "", #url总结（除bibigpt、opensum外）和搜索总结（除perplexity外）必填，购买方式见上
     "gemini_key": "", #如选gemini，则必填
     "perplexity_key": "", #如选perplexity，则必填
     "open_ai_api_key": "", #如选openai，则必填
     "model": "gpt-3.5-turbo", #openai模型
     "open_ai_api_base": "https://api.openai.com/v1", #openai请求地址
     "azure_deployment_id": "", #azure部署名，如选azure，则必填，并且还需填写open_ai_api_key、model、open_ai_api_base
-    "xunfei_app_id": "", #讯飞大模型appid，如选xunfei，则必填
-    "xunfei_api_key": "", #讯飞大模型apikey，如选xunfei，则必填
-    "xunfei_api_secret": "", #讯飞大模型apisecret，如选xunfei，则必填
     "opensum_key": "", #如选opensum，则必填
     "bibigpt_key": "", #如选bibigpt，则必填
     "outputLanguage": "zh-CN" #bibigpt的输出语言，默认中文，其他支持列表见下

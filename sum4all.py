@@ -20,6 +20,9 @@ from PIL import Image
 import base64
 import html
 
+SEARCH1API_BASE = "https://api.search1api.com"
+GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
+
 
 
 EXTENSION_TO_TYPE = {
@@ -69,7 +72,6 @@ class sum4all(Plugin):
             self.image_sum = self.config.get("image_sum", {})
             self.note = self.config.get("note", {})
 
-            self.sum4all_key = self.keys.get("sum4all_key", "")
             self.search1api_key = self.keys.get("search1api_key", "")
             self.gemini_key = self.keys.get("gemini_key", "")
             self.bibigpt_key = self.keys.get("bibigpt_key", "")
@@ -79,9 +81,6 @@ class sum4all(Plugin):
             self.model = self.keys.get("model", "gpt-3.5-turbo")
             self.open_ai_api_base = self.keys.get("open_ai_api_base", "https://api.openai.com/v1")
             self.azure_deployment_id = self.keys.get("azure_deployment_id", "")
-            self.xunfei_app_id = self.keys.get("xunfei_app_id", "")
-            self.xunfei_api_key = self.keys.get("xunfei_api_key", "")
-            self.xunfei_api_secret = self.keys.get("xunfei_api_secret", "")
             self.perplexity_key = self.keys.get("perplexity_key", "")
             self.flomo_key = self.keys.get("flomo_key", "")
 
@@ -274,16 +273,17 @@ class sum4all(Plugin):
                 return
     def call_service(self, content, e_context, service_type):
         if service_type == "search":
-            if self.search_sum_service == "openai" or self.search_sum_service == "sum4all" or self.search_sum_service == "gemini" or self.search_sum_service == "azure":
+            if self.search_sum_service in ("openai", "gemini", "azure"):
                 self.handle_search(content, e_context)
             elif self.search_sum_service == "perplexity":
                 self.handle_perplexity(content, e_context)
         elif service_type == "sum":
-            if self.url_sum_service == "search1api":
+            # sum4all 服务已停止，旧配置自动改用 search1api
+            if self.url_sum_service in ("search1api", "sum4all"):
                 self.handle_search1api_url(content, e_context)
             elif self.url_sum_service == "bibigpt":
                 self.handle_bibigpt(content, e_context)
-            elif self.url_sum_service == "openai" or self.url_sum_service == "sum4all" or self.url_sum_service == "gemini" or self.search_sum_service == "azure":
+            elif self.url_sum_service in ("openai", "gemini", "azure"):
                 self.handle_url(content, e_context)
             elif self.url_sum_service == "opensum":
                 self.handle_opensum(content, e_context)
@@ -320,7 +320,10 @@ class sum4all(Plugin):
             "url": long_url
         }        
         headers = {'Content-Type': "application/json"}
-        response = requests.request("POST", url, json=payload, headers=headers)
+        try:
+            response = requests.request("POST", url, json=payload, headers=headers, timeout=10)
+        except requests.exceptions.RequestException:
+            return None
         if response.status_code == 200:
             res_data = response.json()
             # 直接从返回的 JSON 中获取短链接
@@ -329,105 +332,133 @@ class sum4all(Plugin):
             if short_url:
                 return short_url
         return None
-    def handle_url(self, content, e_context):
-        logger.info('Handling Sum4All request...')
-        # 根据sum_service的值选择API密钥和基础URL
-        if self.url_sum_service == "openai":
-            api_key = self.open_ai_api_key
-            api_base = self.open_ai_api_base
-            model = self.model
-        elif self.url_sum_service == "sum4all":
-            api_key = self.sum4all_key
-            api_base = "https://pro.sum4all.site/v1"
-            model = "sum4all"
-        elif self.url_sum_service == "gemini":
-            api_key = self.gemini_key
-            model = "gemini"
-            api_base = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent"
-        else:
-            logger.error(f"未知的sum_service配置: {self.url_sum_service}")
-            return
-        
-        msg: ChatMessage = e_context["context"]["msg"]
-        user_id = msg.from_user_id
-        user_params = self.params_cache.get(user_id, {})
-        isgroup = e_context["context"].get("isgroup", False)
-        prompt = user_params.get('prompt', self.url_sum_prompt)
-        headers = {
+    def search1api_headers(self):
+        return {
             'Content-Type': 'application/json',
-            'Authorization': f'Bearer {api_key}'
+            'Authorization': f'Bearer {self.search1api_key}'
         }
-        payload = json.dumps({
-            "link": content,
-            "prompt": prompt,
-            "model": model,
-            "base": api_base
-        })
-        additional_content = ""  # 在 try 块之前初始化 additional_content
-
+    def crawl_page(self, link, summary=None):
+        # 用 Search1API /crawl 抓取网页；传 summary 时直接返回总结
+        payload = {"url": link}
+        if summary is not None:
+            payload["summary"] = summary
+        response = requests.post(
+            f"{SEARCH1API_BASE}/crawl",
+            headers=self.search1api_headers(),
+            json=payload,
+            timeout=60,
+        )
+        response.raise_for_status()
+        return response.json().get("results") or {}
+    def call_llm(self, service, prompt, content):
+        # 调用 openai / azure / gemini，返回文本
+        if service == "gemini":
+            headers = {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': self.gemini_key
+            }
+            data = {
+                "contents": [
+                    {"role": "user", "parts": [{"text": prompt}]},
+                    {"role": "model", "parts": [{"text": "okay"}]},
+                    {"role": "user", "parts": [{"text": content}]}
+                ]
+            }
+            api_url = GEMINI_API_URL
+        elif service == "azure":
+            headers = {
+                "Content-Type": "application/json",
+                "api-key": self.open_ai_api_key
+            }
+            data = {
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": content}
+                ]
+            }
+            api_url = f"{self.open_ai_api_base}/openai/deployments/{self.azure_deployment_id}/chat/completions?api-version=2024-02-15-preview"
+        elif service == "openai":
+            headers = {
+                'Content-Type': 'application/json',
+                'Authorization': f'Bearer {self.open_ai_api_key}'
+            }
+            data = {
+                "model": self.model,
+                "messages": [
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": content}
+                ]
+            }
+            api_url = f"{self.open_ai_api_base}/chat/completions"
+        else:
+            logger.error(f"未知的大模型服务配置: {service}")
+            return "Unknown LLM service"
         try:
-            logger.info('Sending request to LLM...')
-            api_url = "https://ai.sum4all.site"
-            response = requests.post(api_url, headers=headers, data=payload)
+            response = requests.post(api_url, headers=headers, json=data, timeout=120)
             response.raise_for_status()
-            logger.info('Received response from LLM.')
-            response_data = response.json()  # 解析响应的 JSON 数据
-            if response_data.get("success"):
-                content = response_data["content"].replace("\\n", "\n")  # 替换 \\n 为 \n
-                self.params_cache[user_id]['content'] = content
-
-                # 新增加的部分，用于解析 meta 数据
-                meta = response_data.get("meta", {})  # 如果没有 meta 数据，则默认为空字典
-                title = meta.get("og:title", "")  # 获取 og:title，如果没有则默认为空字符串
-                self.params_cache[user_id]['title'] = title
-                # 只有当 title 非空时，才加入到回复中
-                if title:
-                    additional_content += f"{title}\n\n"
-                reply_content = additional_content + content  # 将内容加入回复
-                
+            response_data = response.json()
+            if service == "gemini":
+                parts = (response_data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
+                text = "".join(part.get("text", "") for part in parts if not part.get("thought"))
             else:
-                reply_content = "Content not found or error in response"
-
-        except requests.exceptions.RequestException as e:
-            # 处理可能出现的错误
-            logger.error(f"Error calling new combined api: {e}")
-            reply_content = f"An error occurred"
-
+                choices = response_data.get("choices") or [{}]
+                text = choices[0].get("message", {}).get("content") or ""
+            if not text:
+                logger.error("Content not found in the LLM API response")
+                return "Content not found in the LLM API response"
+            logger.info("LLM API response content")
+            return text.strip().replace("\\n", "\n")
+        except (requests.exceptions.RequestException, ValueError, AttributeError, IndexError) as e:
+            logger.error(f"Error calling LLM API: {e}")
+            return "An error occurred while calling LLM API"
+    def url_sum_reply(self, reply_content, e_context):
+        isgroup = e_context["context"].get("isgroup", False)
         reply = Reply()
         reply.type = ReplyType.TEXT
         if not self.url_sum_qa_enabled:
             reply.content = remove_markdown(reply_content)
         elif isgroup or not self.note_enabled:
             reply.content = f"{remove_markdown(reply_content)}\n\n💬5min内输入{self.url_sum_qa_prefix}+问题，可继续追问"
-        elif self.note_enabled:
+        else:
             reply.content = f"{remove_markdown(reply_content)}\n\n💬5min内输入{self.url_sum_qa_prefix}+问题，可继续追问。\n\n📒输入{self.note_prefix}+笔记，可发送当前总结&笔记到{self.note_service}"
         e_context["reply"] = reply
         e_context.action = EventAction.BREAK_PASS
+    def extract_link(self, content):
+        url_found = re.search(r'https?://[^\s<>"]+', content)
+        return url_found.group(0) if url_found else content.strip()
+    def handle_url(self, content, e_context):
+        # 用 Search1API 抓取网页正文，再交给自选的大模型总结
+        msg: ChatMessage = e_context["context"]["msg"]
+        user_id = msg.from_user_id
+        prompt = self.params_cache.get(user_id, {}).get('prompt', self.url_sum_prompt)
+        link = self.extract_link(content)
+        try:
+            results = self.crawl_page(link)
+        except (requests.exceptions.RequestException, ValueError) as e:
+            logger.error(f"Error calling Search1API crawl: {e}")
+            results = {}
+        page = results.get("content") or ""
+        if page:
+            title = results.get("title", "")
+            content = self.call_llm(self.url_sum_service, prompt, page)
+            self.params_cache.setdefault(user_id, {})
+            self.params_cache[user_id]['content'] = content
+            self.params_cache[user_id]['title'] = title
+            reply_content = f"{title}\n\n{content}" if title else content
+        else:
+            reply_content = "Content not found or error in response"
+        self.url_sum_reply(reply_content, e_context)
     def handle_search1api_url(self, content, e_context):
         # 用 Search1API 的 /crawl summary 抓取网页并总结，只需 search1api_key
         msg: ChatMessage = e_context["context"]["msg"]
         user_id = msg.from_user_id
-        user_params = self.params_cache.get(user_id, {})
-        isgroup = e_context["context"].get("isgroup", False)
-        prompt = user_params.get('prompt', self.url_sum_prompt)
-        url_found = re.search(r'https?://[^\s<>"]+', content)
-        link = url_found.group(0) if url_found else content.strip()
-        headers = {
-            'Content-Type': 'application/json',
-            'Authorization': f'Bearer {self.search1api_key}'
-        }
-        summary = {"prompt": prompt} if prompt else {}
+        prompt = self.params_cache.get(user_id, {}).get('prompt', self.url_sum_prompt)
+        link = self.extract_link(content)
         reply_content = "An error occurred"
         try:
             logger.info('Sending request to Search1API crawl summary...')
-            response = requests.post(
-                "https://api.search1api.com/crawl",
-                headers=headers,
-                json={"url": link, "summary": summary},
-                timeout=60,
-            )
-            response.raise_for_status()
-            results = response.json().get("results") or {}
+            results = self.crawl_page(link, {"prompt": prompt} if prompt else {})
             content = results.get("summary") or ""
             if content:
                 title = results.get("title", "")
@@ -439,17 +470,7 @@ class sum4all(Plugin):
                 reply_content = "Content not found or error in response"
         except (requests.exceptions.RequestException, ValueError) as e:
             logger.error(f"Error calling Search1API crawl: {e}")
-
-        reply = Reply()
-        reply.type = ReplyType.TEXT
-        if not self.url_sum_qa_enabled:
-            reply.content = remove_markdown(reply_content)
-        elif isgroup or not self.note_enabled:
-            reply.content = f"{remove_markdown(reply_content)}\n\n💬5min内输入{self.url_sum_qa_prefix}+问题，可继续追问"
-        else:
-            reply.content = f"{remove_markdown(reply_content)}\n\n💬5min内输入{self.url_sum_qa_prefix}+问题，可继续追问。\n\n📒输入{self.note_prefix}+笔记，可发送当前总结&笔记到{self.note_service}"
-        e_context["reply"] = reply
-        e_context.action = EventAction.BREAK_PASS
+        self.url_sum_reply(reply_content, e_context)
     def handle_bibigpt(self, content, e_context):    
         headers = {
             'Content-Type': 'application/json'
@@ -522,70 +543,40 @@ class sum4all(Plugin):
         e_context["reply"] = reply
         e_context.action = EventAction.BREAK_PASS    
     def handle_search(self, content, e_context):
-        # 根据sum_service的值选择API密钥和基础URL
-        if self.search_sum_service == "openai":
-            api_key = self.open_ai_api_key
-            api_base = self.open_ai_api_base
-            model = self.model
-        elif self.search_sum_service == "sum4all":
-            api_key = self.sum4all_key
-            api_base = "https://pro.sum4all.site/v1"
-            model = "sum4all"
-        elif self.search_sum_service == "gemini":
-            api_key = self.gemini_key
-            model = "gemini"
-            api_base = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent"
-
-        else:
-            logger.error(f"未知的search_service配置: {self.search_sum_service}")
-            return
-        headers = {
-            'Content-Type': 'application/json',
-            'Authorization': f'Bearer {api_key}'
-        }
-        content = content[len(self.search_sum_search_prefix):]
-        payload = json.dumps({
-            "ur": content,
-            "prompt": self.search_sum_prompt,
-            "model": model,
-            "base": api_base,
-            "search1api_key": self.search1api_key,
-            "search_service": self.search_service  
-        })
+        # 用 Search1API 搜索，再交给自选的大模型总结
+        query = content[len(self.search_sum_search_prefix):].strip()
+        results = []
         try:
-            api_url = "https://ai.sum4all.site"
-            response = requests.post(api_url, headers=headers, data=payload)
+            response = requests.post(
+                f"{SEARCH1API_BASE}/search",
+                headers=self.search1api_headers(),
+                json={"query": query, "search_service": self.search_service, "max_results": 5},
+                timeout=30,
+            )
             response.raise_for_status()
-            response_data = response.json()  # 解析响应的 JSON 数据
-            if response_data.get("success"):
-                content = response_data["content"].replace("\\n", "\n")  # 替换 \\n 为 \n
-                reply_content = content  # 将内容加入回复
+            results = response.json().get("results") or []
+        except (requests.exceptions.RequestException, ValueError) as e:
+            logger.error(f"Error calling Search1API search: {e}")
 
-                # 解析 meta 数据
-                meta = response_data.get("meta", {})  # 如果没有 meta 数据，则默认为空字典
-                title = meta.get("og:title", "")  # 获取 og:title，如果没有则默认为空字符串
-                og_url = meta.get("og:url", "")  # 获取 og:url，如果没有则默认为空字符串
-                # 打印 title 和 og_url 以调试
-                print("Title:", title)
-                print("Original URL:", og_url)                
-                # 只有当 title 和 url 非空时，才加入到回复中
-                if title:
-                    reply_content += f"\n\n参考文章：{title}"
-                if og_url:
-                    short_url = self.short_url(og_url)  # 获取短链接
-                    reply_content += f"\n\n参考链接：{short_url}"                
-
-            else:
-                content = "Content not found or error in response"
-
-        except requests.exceptions.RequestException as e:
-            # 处理可能出现的错误
-            logger.error(f"Error calling new combined api: {e}")
-            reply_content = f"An error occurred"
+        if results:
+            sources = "\n\n".join(
+                f"{i}. {r.get('title', '')}\n{r.get('link', '')}\n{r.get('snippet', '')}"
+                for i, r in enumerate(results, 1)
+            )
+            reply_content = self.call_llm(
+                self.search_sum_service,
+                self.search_sum_prompt,
+                f"问题：{query}\n\n搜索结果：\n{sources}",
+            )
+            links = "\n".join(r.get("link", "") for r in results[:3] if r.get("link"))
+            if links:
+                reply_content += f"\n\n参考链接：\n{links}"
+        else:
+            reply_content = "Search failed or no results found"
 
         reply = Reply()
         reply.type = ReplyType.TEXT
-        reply.content = f"{remove_markdown(reply_content)}"            
+        reply.content = f"{remove_markdown(reply_content)}"
         e_context["reply"] = reply
         e_context.action = EventAction.BREAK_PASS
     def handle_perplexity(self, content, e_context):
@@ -635,112 +626,14 @@ class sum4all(Plugin):
         return help_text
     def handle_file(self, content, e_context):
         logger.info("handle_file: 向LLM发送内容总结请求")
-        # 根据sum_service的值选择API密钥和基础URL
-        if self.file_sum_service == "openai":
-            api_key = self.open_ai_api_key
-            api_base = self.open_ai_api_base
-            model = self.model
-        elif self.file_sum_service == "azure":
-            api_key = self.open_ai_api_key
-            api_base = f"{self.open_ai_api_base}/openai/deployments/{self.azure_deployment_id}/chat/completions?api-version=2024-02-15-preview"
-            model = self.model
-        elif self.file_sum_service == "sum4all":
-            api_key = self.sum4all_key
-            api_base = "https://pro.sum4all.site/v1"
-            model = "sum4all"
-        elif self.file_sum_service == "gemini":
-            api_key = self.gemini_key
-            model = "gemini"
-            api_base = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent"
-        else:
+        if self.file_sum_service not in ("openai", "azure", "gemini"):
             logger.error(f"未知的sum_service配置: {self.file_sum_service}")
             return
         msg: ChatMessage = e_context["context"]["msg"]
         user_id = msg.from_user_id
         user_params = self.params_cache.get(user_id, {})
         prompt = user_params.get('prompt', self.file_sum_prompt)
-        if model == "gemini":
-            headers = {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': api_key
-            }
-            data = {
-            "contents": [
-                {"role": "user", "parts": [{"text": prompt}]},
-                {"role": "model", "parts": [{"text": "okay"}]},
-                {"role": "user", "parts": [{"text": content}]}
-            ],
-            "generationConfig": {
-                "maxOutputTokens": 800
-            }
-            }
-            api_url = api_base
-        elif self.file_sum_service == "azure":
-            headers = {
-                "Content-Type": "application/json",
-                "api-key": api_key
-            }
-            data = {
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": prompt},
-                    {"role": "user", "content": content}
-                ]
-            }
-            api_url = api_base
-        else:
-            headers = {
-                'Content-Type': 'application/json',
-                'Authorization': f'Bearer {api_key}'
-            }
-            data = {
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": prompt},
-                    {"role": "user", "content": content}
-                ]
-            }
-            api_url = f"{api_base}/chat/completions"
-        try:
-            response = requests.post(api_url, headers=headers, data=json.dumps(data))
-            response.raise_for_status()
-            response_data = response.json()
-            
-            # 解析 JSON 并获取 content
-            if model == "gemini":
-                if "candidates" in response_data and len(response_data["candidates"]) > 0:
-                    first_candidate = response_data["candidates"][0]
-                    if "content" in first_candidate:
-                        if "parts" in first_candidate["content"] and len(first_candidate["content"]["parts"]) > 0:
-                            response_content = first_candidate["content"]["parts"][0]["text"].strip()  # 获取响应内容
-                            logger.info(f"Gemini API response content: {response_content}")  # 记录响应内容
-                            reply_content = response_content.replace("\\n", "\n")  # 替换 \\n 为 \n
-                        else:
-                            logger.error("Parts not found in the Gemini API response content")
-                            reply_content = "Parts not found in the Gemini API response content"
-                    else:
-                        logger.error("Content not found in the Gemini API response candidate")
-                        reply_content = "Content not found in the Gemini API response candidate"
-                else:
-                    logger.error("No candidates available in the Gemini API response")
-                    reply_content = "No candidates available in the Gemini API response"        
-            else:
-                if "choices" in response_data and len(response_data["choices"]) > 0:
-                    first_choice = response_data["choices"][0]
-                    if "message" in first_choice and "content" in first_choice["message"]:
-                        response_content = first_choice["message"]["content"].strip()  # 获取响应内容
-                        logger.info(f"LLM API response content")  # 记录响应内容
-                        reply_content = response_content.replace("\\n", "\n")  # 替换 \\n 为 \n
-                    else:
-                        logger.error("Content not found in the response")
-                        reply_content = "Content not found in the LLM API response"
-                else:
-                    logger.error("No choices available in the response")
-                    reply_content = "No choices available in the LLM API response"
-
-        except requests.exceptions.RequestException as e:
-            logger.error(f"Error calling LLM API: {e}")
-            reply_content = f"An error occurred while calling LLM API"
+        reply_content = self.call_llm(self.file_sum_service, prompt, content)
 
         reply = Reply()
         reply.type = ReplyType.TEXT
@@ -867,25 +760,9 @@ class sum4all(Plugin):
                 "api-key": api_key
             }
             model = "gpt-4o-mini"
-        elif self.image_sum_service == "xunfei":
-            api_key = self.xunfei_api_key
-            api_base = "https://spark.sum4all.site/v1/chat/completions"
-            model = "spark-chat-vision"
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}"
-            }
-        elif self.image_sum_service == "sum4all":
-            api_key = self.sum4all_key
-            api_base = "https://pro.sum4all.site/v1/chat/completions"
-            model = "sum4all-vision"
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}"
-            }
         elif self.image_sum_service == "gemini":
             api_key = self.gemini_key
-            api_base = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent"
+            api_base = GEMINI_API_URL
             payload = {
                 "contents": [
                     {
@@ -899,16 +776,12 @@ class sum4all(Plugin):
                             }
                         ]
                     }
-                ],
-                "generationConfig": {
-                    "maxOutputTokens": 800
-                }
+                ]
             }
             headers = {
                 "Content-Type": "application/json",
                 "x-goog-api-key": api_key
             }
-
         else:
             logger.error(f"未知的image_sum_service配置: {self.image_sum_service}")
             return

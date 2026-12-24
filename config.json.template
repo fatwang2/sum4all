@@ -3,40 +3,39 @@
     "enabled": true,
     "service": "search1api",
     "group": true,
-    "qa_enabled":true,
-    "qa_prefix":"问",
+    "qa_enabled": true,
+    "qa_prefix": "问",
     "prompt": "你是一个新闻专家，我会给你发一些网页内容，请你用简单明了的语言做总结。格式如下：📌总结\n一句话讲清楚整篇文章的核心观点，控制在30字左右。\n\n💡要点\n用数字序号列出来3-5个文章的核心内容，尽量使用emoji让你的表达更生动"
   },
   "search_sum": {
     "enabled": false,
-    "service": "sum4all",
+    "service": "openai",
     "search_service": "duckduckgo",
     "group": true,
-    "search_prefix":"搜",
+    "search_prefix": "搜",
     "prompt": "你是一个信息检索专家，我会把我的问题和搜索结果发给你，请你根据问题，从搜索结果里找出能回答问题的相关内容，用简单明了的语言为我做回复，尽量使用emoji让你的表达更生动"
   },
   "file_sum": {
     "enabled": false,
-    "service": "sum4all",
+    "service": "openai",
     "max_file_size": "15000",
     "group": true,
-    "qa_prefix":"问",
+    "qa_prefix": "问",
     "prompt": "你是一个新闻专家，我会给你发一些网页内容，请你用简单明了的语言做总结。格式如下：📌总结\n一句话讲清楚整篇文章的核心观点，控制在30字左右。\n\n💡要点\n用数字序号列出来3-5个文章的核心内容，尽量使用emoji让你的表达更生动"
   },
   "image_sum": {
     "enabled": false,
-    "service": "sum4all",
+    "service": "gemini",
     "group": true,
-    "qa_prefix":"问",
+    "qa_prefix": "问",
     "prompt": "先全局分析图片的主要内容，并按照逻辑分层次、段落，提炼出5个左右图片中的精华信息、关键要点，生动地向读者描述图片的主要内容。注意排版、换行、emoji、标签的合理搭配，清楚地展现图片讲了什么"
   },
   "note": {
     "enabled": false,
     "service": "flomo",
-    "prefix":"记"
+    "prefix": "记"
   },
   "keys": {
-    "sum4all_key": "",
     "search1api_key": "",
     "gemini_key": "",
     "perplexity_key": "",
@@ -44,12 +43,9 @@
     "model": "gpt-3.5-turbo",
     "open_ai_api_base": "https://api.openai.com/v1",
     "azure_deployment_id": "",
-    "xunfei_app_id": "",
-    "xunfei_api_key": "",
-    "xunfei_api_secret": "",
     "opensum_key": "",
     "bibigpt_key": "",
     "outputLanguage": "zh-CN",
-    "flomo_key":""
+    "flomo_key": ""
   }
 }
