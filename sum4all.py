@@ -543,7 +543,8 @@ class sum4all(Plugin):
 
         headers = {
             'Content-Type': 'application/json',
-            'Authorization': f'Bearer {self.perplexity_key}'
+            'Authorization': f'Bearer {self.perplexity_key}',
+            'X-Pplx-Integration': 'sum4all'
         }
         data = {
             "model": "sonar-small-online",
